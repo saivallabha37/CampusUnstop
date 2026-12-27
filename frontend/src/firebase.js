@@ -1,5 +1,12 @@
-import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
+import { initializeApp, getApps, getApp } from 'firebase/app';
+import {
+  initializeAuth,
+  getAuth,
+  browserLocalPersistence,
+  browserSessionPersistence,
+  inMemoryPersistence,
+  browserPopupRedirectResolver
+} from 'firebase/auth';
 
 const firebaseConfig = {
   apiKey: process.env.REACT_APP_FIREBASE_API_KEY,
@@ -10,6 +17,23 @@ const firebaseConfig = {
   appId: process.env.REACT_APP_FIREBASE_APP_ID
 };
 
-export const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
+export const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 
+// Prefer localStorage persistence over IndexedDB so mobile browsers (especially
+// Chrome on Android) do not drop the session when backgrounding the tab for the
+// Google sign-in popup.
+let authInstance;
+try {
+  authInstance = initializeAuth(app, {
+    persistence: [
+      browserLocalPersistence,
+      browserSessionPersistence,
+      inMemoryPersistence
+    ],
+    popupRedirectResolver: browserPopupRedirectResolver
+  });
+} catch {
+  authInstance = getAuth(app);
+}
+
+export const auth = authInstance;

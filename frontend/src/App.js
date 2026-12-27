@@ -23,6 +23,8 @@ function AppContent() {
   const [pendingFirebaseUser, setPendingFirebaseUser] = useState(null);
   const isSyncingRef = useRef(false);
   const syncedUidRef = useRef(null);
+  const syncedAtRef = useRef(0);
+  const manualSignOutRef = useRef(false);
   const redirectStartedRef = useRef(false);
   const redirectResolvedRef = useRef(false);
   const authStateSeenRef = useRef(false);
@@ -87,17 +89,21 @@ function AppContent() {
             const campusUser = await api.syncUser(profileData);
             setUser(campusUser);
             syncedUidRef.current = firebaseUser.uid;
+            syncedAtRef.current = Date.now();
+            manualSignOutRef.current = false;
 
             // Clear pending data upon successful sync
             sessionStorage.removeItem('pendingProfileData');
           } catch (error) {
             console.error('Failed to sync user profile:', error);
             syncedUidRef.current = null;
+            syncedAtRef.current = 0;
             if (error && error.needsProfile) {
               setPendingFirebaseUser(firebaseUser);
               setNeedsProfile(true);
             } else {
               setUser(null);
+              manualSignOutRef.current = true;
               await auth.signOut();
               await showDialog({
                 type: 'error',
@@ -111,20 +117,49 @@ function AppContent() {
           }
         } else {
           // User exists but is unverified
+          const droppedShortlyAfterSync =
+            syncedUidRef.current &&
+            !manualSignOutRef.current &&
+            Date.now() - syncedAtRef.current < 15000;
           setUser(null);
           syncedUidRef.current = null;
+          syncedAtRef.current = 0;
           if (redirectResolvedRef.current) {
             setAuthLoading(false);
           }
+          if (droppedShortlyAfterSync) {
+            console.warn('Auth session cleared right after sign-in: emailVerified=false');
+            await showDialog({
+              type: 'warning',
+              title: 'Session Ended',
+              message: 'Your Google account email was reported as unverified right after sign-in. Please try signing in again.'
+            });
+          }
         }
       } else {
+        const droppedShortlyAfterSync =
+          syncedUidRef.current &&
+          !manualSignOutRef.current &&
+          Date.now() - syncedAtRef.current < 15000;
+        const hadCurrentUser = Boolean(auth.currentUser);
         setUser(null);
         setNeedsProfile(false);
         setPendingFirebaseUser(null);
         syncedUidRef.current = null;
+        syncedAtRef.current = 0;
         isSyncingRef.current = false;
         if (redirectResolvedRef.current) {
           setAuthLoading(false);
+        }
+        if (droppedShortlyAfterSync) {
+          console.warn('Auth session cleared unexpectedly right after sign-in', {
+            hadCurrentUser
+          });
+          await showDialog({
+            type: 'error',
+            title: 'Session Lost After Sign-In',
+            message: 'Firebase cleared your session right after signing in (auth state became null). Please try again or check browser storage/cookie settings.'
+          });
         }
       }
     });
@@ -134,9 +169,11 @@ function AppContent() {
 
   const handleLogout = async () => {
     try {
+      manualSignOutRef.current = true;
+      syncedUidRef.current = null;
+      syncedAtRef.current = 0;
       await auth.signOut();
       setUser(null);
-      syncedUidRef.current = null;
       setNeedsProfile(false);
       setPendingFirebaseUser(null);
     } catch (error) {
@@ -147,6 +184,8 @@ function AppContent() {
   const handleProfileComplete = (campusUser) => {
     setUser(campusUser);
     syncedUidRef.current = pendingFirebaseUser?.uid || auth.currentUser?.uid || null;
+    syncedAtRef.current = Date.now();
+    manualSignOutRef.current = false;
     sessionStorage.removeItem('pendingProfileData');
     setNeedsProfile(false);
     setPendingFirebaseUser(null);
@@ -154,12 +193,14 @@ function AppContent() {
 
   const handleProfileCancel = async () => {
     try {
+      manualSignOutRef.current = true;
+      syncedUidRef.current = null;
+      syncedAtRef.current = 0;
       await auth.signOut();
     } catch (error) {
       console.error('Sign-out on cancel failed:', error);
     }
     sessionStorage.removeItem('pendingProfileData');
-    syncedUidRef.current = null;
     setNeedsProfile(false);
     setPendingFirebaseUser(null);
   };

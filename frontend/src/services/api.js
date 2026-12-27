@@ -1,6 +1,12 @@
 import { auth } from '../firebase';
 
-const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
+const isLocalhost =
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+const API_BASE_URL =
+  process.env.REACT_APP_API_URL ||
+  (isLocalhost ? 'http://localhost:5000/api' : 'https://campusunstop.onrender.com/api');
 
 const getAuthHeader = async () => {
   if (!auth.currentUser) return {};
@@ -25,7 +31,16 @@ export const api = {
       headers,
       body: JSON.stringify(profileData),
     });
-    const result = await response.json();
+    let result = {};
+    try {
+      result = await response.json();
+    } catch {
+      throw new Error(
+        response.ok
+          ? 'Received an invalid response from the server.'
+          : `Unable to reach the server (${response.status}). Please try again.`
+      );
+    }
     if (!response.ok) {
       throw result;
     }
